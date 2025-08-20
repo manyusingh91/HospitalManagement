@@ -1,0 +1,196 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hospital Management</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    h2 { margin-top: 32px; }
+    form { display: grid; grid-template-columns: repeat(2, minmax(200px, 1fr)); gap: 8px 16px; margin-bottom: 16px; align-items: center; }
+    label { font-weight: bold; }
+    input, select, button, textarea { padding: 8px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { background: #f4f4f4; }
+    img.thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
+    .muted { color: #666; }
+  </style>
+  <script>
+    const api = (path, opts = {}) => fetch(path, opts).then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const ct = r.headers.get('content-type') || '';
+      if (ct.includes('application/json')) return r.json();
+      return r.text();
+    });
+
+    async function loadAll() {
+      await Promise.all([loadPatients(), loadDoctors()]);
+    }
+
+    async function loadPatients() {
+      const rows = await api('/api/patients');
+      const tbody = document.querySelector('#patients tbody');
+      tbody.innerHTML = '';
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.PatientID}</td>
+          <td>${r.ImagePath ? `<img class="thumb" src="${r.ImagePath}" />` : ''}</td>
+          <td>${r.Name || ''}</td>
+          <td>${r.DOB ? new Date(r.DOB).toISOString().slice(0,10) : ''}</td>
+          <td>${r.Email || ''}</td>
+          <td>${r.Mobile || ''}</td>
+          <td>${r.BloodGroup || ''}</td>
+          <td>${r.IsActive ? 'Yes' : 'No'}</td>
+          <td>
+            <button onclick="discharge(${r.PatientID})">Discharge</button>
+            <button onclick="delPatient(${r.PatientID})">Delete</button>
+            <button onclick="openReviews(${r.PatientID})">Reviews</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function loadDoctors() {
+      const rows = await api('/api/doctors');
+      const tbody = document.querySelector('#doctors tbody');
+      tbody.innerHTML = '';
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.DoctorID}</td>
+          <td>${r.ImagePath ? `<img class="thumb" src="${r.ImagePath}" />` : ''}</td>
+          <td>${r.Name || ''}</td>
+          <td>${r.DOB ? new Date(r.DOB).toISOString().slice(0,10) : ''}</td>
+          <td>${r.Email || ''}</td>
+          <td>${r.Mobile || ''}</td>
+          <td>${r.BloodGroup || ''}</td>
+          <td>${r.IsActive ? 'Yes' : 'No'}</td>
+          <td>
+            <button onclick="delDoctor(${r.DoctorID})">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function submitForm(formId, url) {
+      const form = document.getElementById(formId);
+      const fd = new FormData(form);
+      await api(url, { method: 'POST', body: fd });
+      form.reset();
+      await loadAll();
+    }
+
+    async function discharge(patientId) {
+      const doctorId = prompt('Enter DoctorID discharging this patient:');
+      if (!doctorId) return;
+      await api(`/api/patients/${patientId}/discharge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doctorId: Number(doctorId) })
+      });
+      await loadPatients();
+    }
+
+    async function delPatient(id) {
+      if (!confirm('Delete patient?')) return;
+      await api(`/api/patients/${id}`, { method: 'DELETE' });
+      await loadPatients();
+    }
+    async function delDoctor(id) {
+      if (!confirm('Delete doctor?')) return;
+      await api(`/api/doctors/${id}`, { method: 'DELETE' });
+      await loadDoctors();
+    }
+
+    async function openReviews(patientId) {
+      const doctorId = prompt('DoctorID to add review (leave empty to just view):');
+      if (doctorId) {
+        const comment = prompt('Comment (optional):') || '';
+        const body = JSON.stringify({ doctorId: Number(doctorId), comment });
+        try {
+          await api(`/api/patients/${patientId}/reviews`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+          });
+        } catch (e) { alert('Add review failed: ' + e.message); }
+      }
+      const rows = await api(`/api/patients/${patientId}/reviews`);
+      alert(rows.map(r => `Dr ${r.DoctorName || r.DoctorID}: ${r.Comment || ''}`).join('\n') || 'No reviews');
+    }
+
+    function exportList(type, format) {
+      window.open(`/api/export/active/${type}?format=${format}`, '_blank');
+    }
+
+    window.addEventListener('DOMContentLoaded', loadAll);
+  </script>
+</head>
+<body>
+  <h1>Hospital Management</h1>
+  <div class="row">
+    <button onclick="exportList('patients','pdf')">Export Active Patients (PDF)</button>
+    <button onclick="exportList('patients','excel')">Export Active Patients (Excel)</button>
+    <span class="muted">&nbsp;&nbsp;|&nbsp;&nbsp;</span>
+    <button onclick="exportList('doctors','pdf')">Export Active Doctors (PDF)</button>
+    <button onclick="exportList('doctors','excel')">Export Active Doctors (Excel)</button>
+  </div>
+
+  <h2>Add Patient</h2>
+  <form id="patientForm" onsubmit="event.preventDefault(); submitForm('patientForm','/api/patients');">
+    <label>Name</label><input name="name" required />
+    <label>DOB</label><input type="date" name="dob" />
+    <label>Email</label><input type="email" name="email" />
+    <label>Mobile</label><input name="mobile" />
+    <label>Blood Group</label>
+    <select name="bloodGroup">
+      <option value="">--</option>
+      <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+      <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+    </select>
+    <label>Image</label><input type="file" name="image" accept="image/*" />
+    <div></div>
+    <button type="submit">Create Patient</button>
+  </form>
+
+  <table id="patients">
+    <thead>
+      <tr>
+        <th>ID</th><th>Photo</th><th>Name</th><th>DOB</th><th>Email</th><th>Mobile</th><th>Blood</th><th>Active</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>Add Doctor</h2>
+  <form id="doctorForm" onsubmit="event.preventDefault(); submitForm('doctorForm','/api/doctors');">
+    <label>Name</label><input name="name" required />
+    <label>DOB</label><input type="date" name="dob" />
+    <label>Email</label><input type="email" name="email" />
+    <label>Mobile</label><input name="mobile" />
+    <label>Blood Group</label>
+    <select name="bloodGroup">
+      <option value="">--</option>
+      <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+      <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+    </select>
+    <label>Image</label><input type="file" name="image" accept="image/*" />
+    <div></div>
+    <button type="submit">Create Doctor</button>
+  </form>
+
+  <table id="doctors">
+    <thead>
+      <tr>
+        <th>ID</th><th>Photo</th><th>Name</th><th>DOB</th><th>Email</th><th>Mobile</th><th>Blood</th><th>Active</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</body>
+</html>
+
+
